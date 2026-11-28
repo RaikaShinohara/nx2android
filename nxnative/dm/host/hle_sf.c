@@ -17,7 +17,10 @@
 #define SF_MAX 64
 static struct { char name[16]; int used, domain; unsigned seen; } g_sf[SF_MAX];
 static pthread_mutex_t g_sf_mu = PTHREAD_MUTEX_INITIALIZER;
-static const char *const sf_served[] = {"olsc:u", "bt", "btm:u"};
+// nsd:u / nsd:a (service discovery: the environment identifier and the FQDN of each Nintendo service): INAZUMA ELEVEN: Victory Road 7.1.0 (SDK 20.5.15) initializes nn::nsd from main
+// (main+0xf87028) right after it asks to load Epic Online Services, and aborts with Result 0xe8d (module 141, nsd) when the connection is refused. Answered with success and zeroed
+// output, nsd reads as "no settings", which is all a game that plays offline needs
+static const char *const sf_served[] = {"olsc:u", "bt", "btm:u", "nsd:u", "nsd:a"};
 int svc_thread(int num, uint64_t *regs);
 
 static uint32_t sf_event(void) {
