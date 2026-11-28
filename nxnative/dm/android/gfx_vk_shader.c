@@ -329,8 +329,10 @@ static vkshader_t *vk_shader_q(uint64_t key, int stage, int quiet) {
     // DM_VK_UBO_COMPONENT=1 (start-up; a game profile's android.tsv env row): fragment shaders' uniform buffer loads that pick a vector component at a run-time
     // index load the whole vector and take the component with OpVectorExtractDynamic (gfx_vk_ubo_comp.c). Turnip (Mesa, vulkan.ad07xx.so) did not give each
     // invocation its own component: Pokémon Violet's lighting drew hair white in waves that also held skin
-    { static int on = -1; if (on < 0) { const char *e = getenv("DM_VK_UBO_COMPONENT"); on = e && atoi(e); if (on) VKLOG("shaders: uniform buffer components at run-time indices taken from the loaded vector in fragment shaders (DM_VK_UBO_COMPONENT)"); }
-      uint32_t n2 = 0, sites = 0, *w2 = on && stage == 1 ? spv_ubo_component(w, nw, &n2, &sites) : NULL;
+    // DM_VK_UBO_COMPONENT=2: vertex shaders too. INAZUMA ELEVEN: Victory Road's text vertex shader (0ec48e682a4d7363) picks each glyph's channel weights from a constant buffer at
+    // (the glyph page << 4) with a run-time row and component; Qualcomm's Adreno 660 driver returned the wrong component, so every glyph read the atlas's alpha layer (kanji) instead of its own layer
+    { static int on = -1; if (on < 0) { const char *e = getenv("DM_VK_UBO_COMPONENT"); on = e ? atoi(e) : 0; if (on) VKLOG("shaders: uniform buffer components at run-time indices taken from the loaded vector in %s (DM_VK_UBO_COMPONENT)", on >= 2 ? "vertex and fragment shaders" : "fragment shaders"); }
+      uint32_t n2 = 0, sites = 0, *w2 = on && (stage == 1 || (on >= 2 && stage == 0)) ? spv_ubo_component(w, nw, &n2, &sites) : NULL;
       if (w2) { free(w); w = w2; nw = n2; VKLOG("shader %016llx: %u uniform buffer components at run-time indices taken from the loaded vector (DM_VK_UBO_COMPONENT)", (unsigned long long)key, sites); } }
     // subgroup operations of a class the stage lacks (not in supportedStages, VUID-RuntimeSpirv-None-06343; a class not in supportedOperations; quad operations outside
     // fragment and compute without quadOperationsInAllStages, -06342): the module runs as subgroups of one invocation (gfx_vk_subgroup.c). On a Retroid Pocket 5
