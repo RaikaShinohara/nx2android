@@ -111,6 +111,7 @@ struct vkimg {
     VkImageUsageFlags usage; VkImageCreateFlags cflags;   // as created (an imageless framebuffer names them)
     VkImage img; VkDeviceMemory mem; void *sub; VkFormat fmt; VkImageViewType vtype; VkImageAspectFlags aspect;
     uint32_t w, h, d, layers, levels, samples; int target, nvn_format;
+    uint64_t vkbytes; uint8_t vkkind;   // the driver's size for the image and its kind (0 plain, 1 BC decoded on the CPU, 2 attachment), for the memory line
     VkImageLayout layout;           // version 1 keeps every image in GENERAL after its first use
     uint8_t family_formats, family_closed;   // logical family members already shared; packaged metadata prevents adding new formats
     int packaged;                   // filled from guest memory (deswizzled upload), re-uploaded when its pages change

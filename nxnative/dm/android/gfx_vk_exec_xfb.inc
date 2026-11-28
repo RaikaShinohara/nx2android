@@ -387,7 +387,8 @@ static void draw_idx(const p_draw_idx *d) {
         VKLOG("  indirect arguments at %#llx: count %u instances %u first index %u base vertex %d base instance %u", (unsigned long long)d->ind, w[0], w[1], w[2], (int)w[3], w[4]); }
     if (g_tracing && g_x_tracepass >= 0 && !d->ind && S.vbuf[0].address && d->ibuf) {   // the vertices of the first indices, stream 0, every word as a float (as draw does)
         uint32_t st = S.vstream[0].stride ? S.vstream[0].stride : 16, nw = st / 4 < 16 ? st / 4 : 16;
-        for (uint32_t i = 0; i < (uint32_t)d->count && i < 6; i++) { uint8_t ix[4] = {0}; vk_ubd_read(d->ibuf + (uint64_t)i * isz, isz, ix);
+        static uint32_t idx_max; if (!idx_max) { const char *e = getenv("DM_VK_TRACE_IDX"); idx_max = e && atoi(e) > 0 ? (uint32_t)atoi(e) : 6; }   // DM_VK_TRACE_IDX=N (start-up): the vertices of the first N indices instead of 6 (a batched text draw: every glyph's quad)
+        for (uint32_t i = 0; i < (uint32_t)d->count && i < idx_max; i++) { uint8_t ix[4] = {0}; vk_ubd_read(d->ibuf + (uint64_t)i * isz, isz, ix);
             uint32_t v = isz == 1 ? ix[0] : isz == 2 ? (uint32_t)(ix[0] | ix[1] << 8) : (uint32_t)(ix[0] | ix[1] << 8 | ix[2] << 16 | (uint32_t)ix[3] << 24);
             uint64_t o = (uint64_t)((int64_t)v + d->base_vertex) * st; if (o + nw * 4 > S.vbuf[0].size) break;
             float w[16]; vk_ubd_read(S.vbuf[0].address + o, nw * 4, (uint8_t *)w); char t[400]; int k = 0; for (uint32_t j = 0; j < nw; j++) k += snprintf(t + k, sizeof t - k, " %g", w[j]);

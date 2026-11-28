@@ -173,6 +173,7 @@ typedef struct { uint64_t pool; int64_t off; nvn_texdesc d; uint8_t family; } ak
 static nvn_hmap g_by_key = {.klen = sizeof(akey)};     // akey → vkimg_t*
 static nvn_hmap g_by_serial = {.klen = sizeof(uint64_t)};  // serial → vkimg_t* (images with no storage key: no pool memory)
 static pthread_mutex_t g_img_mu = PTHREAD_MUTEX_INITIALIZER;
+static uint64_t g_img_vk[3];   // the driver's bytes of the live images by kind (0 plain, 1 BC decoded on the CPU, 2 attachment), for the images line
 // Each owning key remains unique. Exact descriptions win, including packaged/plain
 // peers. A family admits a metadata peer only after that exact format has joined;
 // metadata then closes membership, while existing aliases keep their shared data.
@@ -281,11 +282,12 @@ static vkimg_t *img_new(const tex_t *t, const vkfmt_t *f) {
     VkMemoryRequirements req; vkGetImageMemoryRequirements(V.dev, im->img, &req);
     if ((ci.usage & (VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT)) && im->w >= 256) { static int n; if (n++ < 16)   // UBWC check: a compressed target takes room for its metadata
         VKLOG("target %ux%u format %d%s: %llu bytes", im->w, im->h, f->vk, im->fixed_fmt ? " (format-listed)" : "", (unsigned long long)req.size); }
+    im->vkbytes = req.size; im->vkkind = f->dec ? 1 : !f->compressed && (ci.usage & (VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT)) ? 2 : 0;
     VkDeviceSize moff;
     if (!(im->mem = vk_image_memory(&req, vk_mem_type(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT), &moff, &im->sub))) {
         VKRED_ONCE(11, "image memory allocation failed (%llu bytes)", (unsigned long long)req.size); vkDestroyImage(V.dev, im->img, NULL); free(im); return NULL; }
     VKCHK(vkBindImageMemory(V.dev, im->img, im->mem, moff));
-    im->layout = VK_IMAGE_LAYOUT_UNDEFINED;
+    im->layout = VK_IMAGE_LAYOUT_UNDEFINED; g_img_vk[im->vkkind] += im->vkbytes;
     return im;
 }
 void vk_tex_prepare(VkCommandBuffer cb, vkimg_t *im) {
@@ -402,7 +404,7 @@ extern uint64_t g_tex_frame;   // presents so far, for the packaged textures' la
 enum { EVICT_KEEP = 60 };
 static uint64_t g_img_n, g_img_bytes, g_img_evicted;   // live images and their bytes, images evicted so far (vk_tex_sweep's line)
 static void img_drop(vkimg_t *im) { if (im->bc_draw) { vkimg_t *d = im->bc_draw; vk_lrz_forget(d); vk_tex_view_drop_all(d); if (d->sub) vk_defer_free_image_sub(d->img, d->sub); else vk_defer_free_image(d->img, d->mem); free(d); }
-    vk_lrz_forget(im); if (im->lin_mem) nvn_dirty_release(im->lin_mem, im->lin_len); if (im->packaged && !im->pkg_released && im->pkg_mem) nvn_dirty_release(im->pkg_mem, im->pkg_len); g_img_n--; g_img_bytes -= im->size > 0 ? (uint64_t)im->size : 0; alias_unlink(im); vk_tex_view_drop_all(im); if (im->full) vk_defer_free_view(im->full); if (im->sub) vk_defer_free_image_sub(im->img, im->sub); else vk_defer_free_image(im->img, im->mem); free(im); }
+    vk_lrz_forget(im); if (im->lin_mem) nvn_dirty_release(im->lin_mem, im->lin_len); if (im->packaged && !im->pkg_released && im->pkg_mem) nvn_dirty_release(im->pkg_mem, im->pkg_len); g_img_n--; g_img_bytes -= im->size > 0 ? (uint64_t)im->size : 0; g_img_vk[im->vkkind] -= im->vkbytes; alias_unlink(im); vk_tex_view_drop_all(im); if (im->full) vk_defer_free_view(im->full); if (im->sub) vk_defer_free_image_sub(im->img, im->sub); else vk_defer_free_image(im->img, im->mem); free(im); }
 static void evict_overlaps(uint64_t pool, int64_t off, int64_t size) {
     akey ks[64]; int n = 0;
     for (uint32_t i = 0; i < g_by_key.cap && n < 64; i++) {
@@ -410,6 +412,35 @@ static void evict_overlaps(uint64_t pool, int64_t off, int64_t size) {
         memcpy(&ks[n++], g_by_key.keys + (size_t)i * g_by_key.klen, sizeof(akey));
     }
     for (int j = 0; j < n; j++) { vkimg_t *o = nvn_hm_get(&g_by_key, &ks[j]); if (!o) continue; nvn_hm_del(&g_by_key, &ks[j]); img_drop(o); g_img_evicted++; }
+}
+// DM_VK_IMG_BUDGET_MB: a ceiling for the images the driver holds for textures. A game that streams a lot (INAZUMA ELEVEN: Victory Road: 840 MB of images and 3,000 evictions after
+// 30 minutes, then Android's low-memory killer on the next big scene) leaves images for textures it no longer draws, which are dropped only when another texture takes their memory.
+// Every 300 presents, when the live images are over the budget, the ones not drawn for IMG_IDLE presents that the CPU filled (packaged) and the GPU never wrote go, least recently drawn
+// first, until the total is back under it; one drawn again is made and filled again from its pool, as after evict_overlaps. 0 = off. Called with g_img_mu held
+enum { IMG_IDLE = 300 };
+typedef struct { uint64_t used; akey k; } img_age;
+static int img_age_cmp(const void *a, const void *b) { uint64_t x = ((const img_age *)a)->used, y = ((const img_age *)b)->used; return x < y ? -1 : x > y; }
+static void img_trim(void) {
+    static int mb = -1; if (mb < 0) { const char *e = getenv("DM_VK_IMG_BUDGET_MB"); mb = e && *e ? atoi(e) : 0; }
+    if (mb <= 0) return;
+    uint64_t total = g_img_vk[0] + g_img_vk[1] + g_img_vk[2], budget = (uint64_t)mb << 20;
+    if (total <= budget) return;
+    img_age *v = NULL; size_t nv = 0, cap = 0;
+    for (uint32_t i = 0; i < g_by_key.cap; i++) {
+        vkimg_t *o = g_by_key.vals[i];
+        if (!o || !o->packaged || o->gpu_w || o->bc_draw || o->bc_of || g_tex_frame - o->used < IMG_IDLE) continue;
+        if (nv == cap) { cap = cap ? cap * 2 : 1024; img_age *nw = realloc(v, cap * sizeof *v); if (!nw) break; v = nw; }
+        v[nv].used = o->used; memcpy(&v[nv].k, g_by_key.keys + (size_t)i * g_by_key.klen, sizeof(akey)); nv++;
+    }
+    if (!nv) { free(v); return; }
+    qsort(v, nv, sizeof *v, img_age_cmp);
+    uint64_t freed = 0, n = 0;
+    for (size_t i = 0; i < nv && total - freed > budget; i++) {
+        vkimg_t *o = nvn_hm_get(&g_by_key, &v[i].k); if (!o) continue;
+        freed += o->vkbytes; nvn_hm_del(&g_by_key, &v[i].k); img_drop(o); g_img_evicted++; n++;
+    }
+    free(v);
+    static int nl; if (nl++ < 24) VKLOG("image budget %d MB: %llu images over it were idle for %d presents and %llu not drawn: %llu dropped (%.0f MB)", mb, (unsigned long long)(total >> 20), IMG_IDLE, (unsigned long long)nv, (unsigned long long)n, freed / 1048576.0);
 }
 static vkimg_t *vk_tex_(const tex_t *t);
 vkimg_t *vk_tex(const tex_t *t) { extern int g_prof_on; extern uint64_t g_prof_ns[8]; struct timespec a, b; if (g_prof_on) clock_gettime(CLOCK_MONOTONIC, &a);
@@ -507,10 +538,11 @@ void vk_tex_sweep(void) {
             runs = nvn_dirty_runs();
         }
     }
+    img_trim();
     pthread_mutex_unlock(&g_img_mu);
     free(v);
     static uint64_t total; total += idle + lru;
-    if (g_tex_frame % 3000 == 0) VKLOG("images: %llu live, %.0f MB of textures, %llu evicted so far (a newer texture over their memory)", (unsigned long long)g_img_n, g_img_bytes / 1048576.0, (unsigned long long)g_img_evicted);
+    if (g_tex_frame % 900 == 0) VKLOG("images: %llu live, %.0f MB of textures, %llu evicted so far (a newer texture over their memory); the driver's memory for them: %.0f MB block-compressed or non-renderable, %.0f MB BC decoded on the CPU, %.0f MB uncompressed renderable", (unsigned long long)g_img_n, g_img_bytes / 1048576.0, (unsigned long long)g_img_evicted, g_img_vk[0] / 1048576.0, g_img_vk[1] / 1048576.0, g_img_vk[2] / 1048576.0);
     if ((idle || lru) && (g_tex_frame % 3000 == 0 || lru)) VKLOG("packaged textures: %llu not drawn for %d presents and %llu least recently drawn released their write protection (%llu pages; %llu so far); %d protected runs",
                     (unsigned long long)idle, PKG_IDLE, (unsigned long long)lru, (unsigned long long)(nvn_dirty_released() - before), (unsigned long long)total, runs);
 }
@@ -845,6 +877,11 @@ void mtl_reg_tex(int tid, const tex_t *t, const view_t *v) {
     }
     r->cur.ok = t != NULL; if (t) r->cur.t = *t; r->cur.has_v = v != NULL; if (v) r->cur.v = *v; r->cur.seq = seq;
     pthread_mutex_unlock(&g_rmu);
+    // DM_VK_LOG_REG=WxH (start-up): one line per registration of a texture of that size: its ID, the view's and the texture's swizzle, levels and layers
+    { static int init; static uint32_t lw, lh; static int nlog; if (!init) { init = 1; const char *e = getenv("DM_VK_LOG_REG"); if (e) sscanf(e, "%ux%u", &lw, &lh); }
+      if (lw && t && t->d.width == lw && t->d.height == lh && nlog++ < 64)
+          VKLOG("reg texture id %d: %ux%u fmt %#x levels %u; view %s set_swizzle %d swz %d %d %d %d (levels %d+%d layers %d+%d); texture set_swz %d swz %#x", tid, t->d.width, t->d.height, t->d.format, t->d.levels,
+                v ? "yes" : "none", v ? v->set_swizzle : -1, v ? v->swz[0] : -1, v ? v->swz[1] : -1, v ? v->swz[2] : -1, v ? v->swz[3] : -1, v ? v->base_level : -1, v ? v->nlevels : -1, v ? v->min_layer : -1, v ? v->nlayers : -1, t->set_swz, (unsigned)t->swz); }
 }
 void mtl_set_tex_pool_n(int n) { (void)n; }
 static __thread treg_ver t_treg;   // the version a lookup found, copied (the table may be rewritten or grow meanwhile)
