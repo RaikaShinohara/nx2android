@@ -72,6 +72,7 @@ DM_MOTION_RAW	float		debug	start	front_android.c	opt in to preserving measured a
 DM_MOVIE	str		debug	?	main.c	
 DM_MOVIE_AAC_MPEG_ORDER	str		debug	?	audioconverter_mediacodec.c	
 DM_MOVIE_AUDIO_SLOTS	int		profile	start	hle_movie.c	audio output buffers of a movie with sound (4 up to the decoder's maximum). Default: the maximum
+DM_MOVIE_EOS_SEPARATE	bool	0	profile	start	hle_movie.c	1 = the end-of-stream flag of an H.264 stream goes on an output of its own with no picture, after the last picture (which leaves with no flag), instead of on the last picture. INAZUMA ELEVEN: Victory Road's CRI Mana player drops every end-of-stream output unread, so with the flag on the last picture it got one picture fewer than it fed in and never reported the movie finished
 DM_MOVIE_FAST	bool		profile	start	movie_avc.c hle_nvn.c nvn_deswizzle.c	the movie frame's NEON NV12 -> RGBA conversion (bit-exact) and block-linear copies a whole GOB at a time (the same addresses). MMBN Legacy Collection Vol. 1 and 2: 30 -> 60 fps on an Odin 2 in Standard mode
 DM_MOVIE_TRACE	str		debug	?	hle_movie.c	
 DM_MSL_DIR	str		debug,ios	?	hle_gl.m nvn_mtl.m hle_vk.m	

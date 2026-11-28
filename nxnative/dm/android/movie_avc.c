@@ -345,7 +345,8 @@ static void finish(mavc *a) {
     ssize_t i = input_slot(a);
     if (i >= 0) AMediaCodec_queueInputBuffer(a->mc, (size_t)i, 0, 0, 0, AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM);
     a->eos_sent = 1;
-    for (int k = 0; i >= 0 && k < 100 && !drain(a, 10000); k++) {}
+    int k = 0; for (; i >= 0 && k < 100 && !drain(a, 10000); k++) {}
+    LOG("[movie] AVC: end of stream: %ld inputs queued, %ld pictures out of the codec, %d waiting in the queue, %s after %d drain rounds", a->nin, a->nout, a->nq, i < 0 ? "no input for the EOS" : k < 100 ? "EOS output seen" : "EOS output never came", k);
     close_codec(a); a->eos_sent = 1;
 }
 // NV12 → RGBA using the picture's matrix/range. Android standards: 1=709, 2/4=601, 6=2020.

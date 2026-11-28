@@ -187,6 +187,10 @@ static void md_defer_body(void *arg) {
 int dm_core_peer_busy(uint32_t *handle, int *prio);
 int dm_yield_to_core_peers(unsigned max_us);
 static int md_trace_all(void);
+// DM_MOVIE_EOS_SEPARATE=1: the end-of-stream flag of an H.264 stream goes on an output of its own with no picture, after the last picture, which leaves with no flag. Without it the last picture
+// carries the flag, and INAZUMA ELEVEN: Victory Road's CRI Mana player drops every end-of-stream output unread (it takes them for the marker), so it got 182 of the 183 pictures it fed in and
+// never reported the movie finished
+static int md_eos_sep(void) { static int on = -1; if (on < 0) { const char *e = getenv("DM_MOVIE_EOS_SEPARATE"); on = e && atoi(e); if (on) LOG("[movie] the end-of-stream flag comes on an empty output after the last picture (DM_MOVIE_EOS_SEPARATE)"); } return on; }
 static void movie_ring_wait(const uint64_t *regs) {
     const volatile uint64_t *pending = (const volatile uint64_t *)(regs[19] + 0x370);
     uint64_t t0 = now_ns(); unsigned long long p0 = (unsigned long long)*pending; int left = 0;
@@ -480,8 +484,9 @@ static void md_pump(mdec_t *d) {
             d->out[s].used = 1; pthread_mutex_unlock(&d->mu);
             d->jslot = s; d->jflush = 1; md_job(d, MDJ_TAKE); int got = d->jgot, left = d->avc ? mavc_queued(d->avc) : 0;
             pthread_mutex_lock(&d->mu);
-            d->out[s].pic = got; d->out[s].pts = got ? d->jpts_out : 0; d->out[s].flags = left ? 0 : 4; d->outq[d->noutq++] = s;
-            if (!left) d->avc_drain = 0;
+            int sep = md_eos_sep() && got && !left;   // the last picture: no flag, the next output (no picture) carries it
+            d->out[s].pic = got; d->out[s].pts = got ? d->jpts_out : 0; d->out[s].flags = (left || sep) ? 0 : 4; d->outq[d->noutq++] = s;
+            if (!left && !sep) d->avc_drain = 0;
             pthread_mutex_unlock(&d->mu);
             md_event(d, 1);
             continue;
@@ -501,12 +506,13 @@ static void md_pump(mdec_t *d) {
         if ((pk.size > 0 && (MD_VPX(d) || MD_AUDIO(d) || avc)) || (avc && eos)) {
             d->jp = d->in[pk.in] + pk.off; d->jn = pk.size; d->jslot = slot; d->jpts = pk.pts; d->jflush = avc && eos; md_job(d, MDJ_DECODE); got = d->jgot; }
         int more = avc && eos && d->avc && mavc_queued(d->avc) > 0;   // H.264 pictures still queued: they follow this output, the last of them carries the end-of-stream flag
+        int sep = md_eos_sep() && avc && eos && got && !more;   // the one picture this packet's output holds leaves with no flag; an empty output carries it (md_pump's drain)
         pthread_mutex_lock(&d->mu);
         d->infree[d->ninfree++] = pk.in;
         int ready = got || eos;   // an end-of-stream packet without a picture still yields an output to carry the flag back
-        if (ready) { d->out[slot].pic = got; d->out[slot].pts = got && (avc || d->type == MD_TYPE_AAC) ? d->jpts_out : pk.pts; d->out[slot].flags = more ? pk.flags & ~4u : pk.flags; d->outq[d->noutq++] = slot; }
+        if (ready) { d->out[slot].pic = got; d->out[slot].pts = got && (avc || d->type == MD_TYPE_AAC) ? d->jpts_out : pk.pts; d->out[slot].flags = (more || sep) ? pk.flags & ~4u : pk.flags; d->outq[d->noutq++] = slot; }
         else d->out[slot].used = 0;
-        if (more) d->avc_drain = 1;
+        if (more || sep) d->avc_drain = 1;
         int ineos = d->in_eos;
         pthread_mutex_unlock(&d->mu);
         if (!ineos) md_event(d, 0);   // no input is announced after an end-of-stream packet (h_movie_AcqIn)
