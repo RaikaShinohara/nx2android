@@ -549,7 +549,9 @@ static VkDescriptorSet stage_set(int st, vkshader_t *s, uint32_t *dofs, VkDescri
             if (p) { buf = p->buf; off = a - p->lo; if (n && off + n > p->hi - p->lo && p->hi < p->end) vk_cross(1, a, n, p); if (!n || off + n > p->hi - p->lo) n = p->hi - p->lo - off;
                 // bound from the 256-byte boundary below it, the boundary the translator offsets every access from (shader_vk.py SB_ALIGN; a multiple of any device's minimum alignment)
                 const VkDeviceSize al = SB_ALIGN; if (V.props.limits.minStorageBufferOffsetAlignment > al) VKRED_ONCE(41, "storage buffer alignment %llu above %llu", (unsigned long long)V.props.limits.minStorageBufferOffsetAlignment, (unsigned long long)al);
-                bi[nw] = (VkDescriptorBufferInfo){buf, p->boff + off - off % al, n + off % al};
+                uint64_t nr = n; { static int smin = -1; if (smin < 0) { const char *e = getenv("DM_VK_SSBO_MIN"); smin = e && *e ? atoi(e) : 0; }   // DM_VK_SSBO_MIN: at least that many bytes, up to the pool's end
+                    if (b->kind == RK_SBUF && smin > 0 && nr < (uint64_t)smin) { uint64_t room = p->hi - p->lo - off; nr = room < (uint64_t)smin ? room : (uint64_t)smin; } }
+                bi[nw] = (VkDescriptorBufferInfo){buf, p->boff + off - off % al, nr + off % al};
                 if (st == 5 && b->kind != RK_UBO_PTR) { void vk_gpu_wrote(uint64_t a, uint64_t n); vk_gpu_wrote(a, n); }   // a dispatch's storage buffers: taken as written
             } else if (b->kind == RK_SBUF && st != 5 && !shader_wmem(s) && sparse_sbuf_desc(guest_a, n, &bi[nw])) { /* read-only sparse storage: snapshot into this submission */ }
             else bi[nw] = (VkDescriptorBufferInfo){vk_zero_buffer(), 0, 65536};
