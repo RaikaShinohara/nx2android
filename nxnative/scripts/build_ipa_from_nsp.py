@@ -1356,10 +1356,13 @@ def split_shaders(py, repo, roms, mains, pkg, env, logs, g, provisional=False, o
     names = ('shader_map.tsv', 'shader_facts.tsv', 'shader_pairs.tsv')
     PROG.stage('shader split', step='checking the inputs')   # then a spinner: shader_split.py writes the package and the tables only at the end
     kf = pkg.with_name(pkg.name + '.key')
-    key = None if provisional or ALLOW_DAMAGED else fingerprint(('files', tool_files(repo)), ('files', profile_files(g)),
+    key = None if ALLOW_DAMAGED else fingerprint(('files', tool_files(repo)), ('files', profile_files(g)),   # (a provisional profile reuses the split too, local change: its inputs are fingerprinted like any profile's)
         *[x for r, m in zip(roms, mains) for x in (('files', [m]), ('tree', r), ('files', sorted((r.parent / 'glslc_capture').glob('*.glslc'))),
                                                    ('files', sorted((r.parent / 'ue_shaders').glob('*.ushaderbytecode'))))], *([('tree', aoc)] if aoc else []))
-    if key and pkg.is_dir() and (note := reused(kf, key)) is not None:
+    kept = pkg.with_name(pkg.name + '.tables')   # a provisional profile's tables as the last split made them: the profile folder a port reads may be a fresh copy (--alias-headroom's profile-mem), which has the older ones
+    if key and pkg.is_dir() and (not provisional or all((kept / n).is_file() for n in names)) and (note := reused(kf, key)) is not None:   # (a provisional profile's split made before its tables were kept runs again)
+        if provisional:
+            for n in names: shutil.copyfile(kept / n, g.table(n))
         PROG.end(f'{note}, reused (inputs unchanged)'); return package_key(pkg)
     if oodle:   # the packs are decoded by the game's own Oodle in the Mac host (dm/host/hle_oodle.c)
         PROG.set(step="setting up the game's Oodle decoder"); env = dict(env, **oodle())
@@ -1371,7 +1374,8 @@ def split_shaders(py, repo, roms, mains, pkg, env, logs, g, provisional=False, o
     if m and m.group(1) == '0':   # dmsh_build.py would make no library, and the iOS shader step stop with no word of why
         raise BuildError('the shader split found no shaders in main or the RomFS: the game keeps them in a form shader_split.py does not read; locate them (docs/agents) and add a reader')
     if provisional:   # a provisional profile takes the tables as they come
-        for n in names: shutil.copyfile(tmp / 'tables' / n, g.table(n))
+        rmtree(kept); kept.mkdir(parents=True)
+        for n in names: shutil.copyfile(tmp / 'tables' / n, g.table(n)); shutil.copyfile(tmp / 'tables' / n, kept / n)
     else:
         # Data rows byte-identical to the profile's = the same game files the tables were built from; if not, stop (the profile's tables are left alone). Only data rows are compared: the header of Engage's profile tables was written by an older shader_split
         diff = [n for n in names if data_rows((tmp / 'tables' / n).read_bytes()) != data_rows(g.table(n).read_bytes())]
