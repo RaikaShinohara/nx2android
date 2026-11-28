@@ -1588,12 +1588,38 @@ def unity_shaders(d, label, out, trees):
         out.extend(unity_compute(x, f'{label}{":" + node if node else ""}', trees))
         x = None   # let this node go before bundle_nodes unpacks the next
 
+NNDX = b'NNDXDHSC'
+NNDX_SKIPPED = 0
+def nndx_shaders(d, label):
+    """Level-5's shader container (INAZUMA ELEVEN: Victory Road: the .vsb / .fsb / .gsb / .esb / .csb files of data/nx/shader/<version>/ in its CPK packs, 4,000 of them, CRILAYLA-compressed): 'NNDXDHSC',
+    u32 version, u32 kind, then 14 (offset, size) pairs of u32 from +0x10, zeros where unused; a pair is a binding table, a code area (the NVN GFX or compute code, which compute may lack the header
+    of) or the control section (CTL magic). The code area is the pair whose size is control +0x704. One stage each, so they are single-stage programs (separable_pairs)"""
+    if len(d) < 0x80: return []
+    pairs = [struct.unpack_from('<2I', d, 0x10 + 8 * i) for i in range(14)]
+    ctl = next(((o, n) for o, n in pairs if n and o + n <= len(d) and d[o:o + 4] == CTL_MAGIC), None)
+    if not ctl: return []
+    c = d[ctl[0]:ctl[0] + ctl[1]]
+    if len(c) < 0x708:   # a short control section (the data/ounce/shader copies: 0xe0 bytes) is another layout, not read here; counted, not fatal
+        global NNDX_SKIPPED; NNDX_SKIPPED += 1
+        if NNDX_SKIPPED <= 3: print(f'[note] {label}: NNDX control section of {len(c):#x} bytes (not the 0x880 layout), skipped', flush=True)
+        return []
+    ncode = struct.unpack_from('<I', c, 0x704)[0]
+    code_p = next(((o, n) for o, n in pairs if n == ncode and o != ctl[0] and o + n <= len(d)), None)
+    if not code_p: red(f'{label}: NNDX has no section of the control section\'s code length {ncode:#x}')
+    code = d[code_p[0]:code_p[0] + ncode]
+    st = (sph_stage(code) if code[:4] == GFX_MAGIC else 'cs')
+    if st is None: red(f'{label}: NNDX code area has an unknown SPH stage')
+    why = check(label, st, c, code)
+    if why: red(f'{label} ({st}): {why}')
+    return [(f'{label}#NNDX', st, c, code)]
+
 def scan_blob(d, label, out):
     if d[:4] == b'Yaz0': d = yaz0(d)
     if d[:4] == b'SARC':
         for nm, m in sarc_members(d): scan_blob(m, f'{label}/{nm}', out)
         return
     if d[:4] == b'BAHS': out.extend(bahs_shaders(d, label)); return
+    if d[:8] == NNDX: out.extend(nndx_shaders(d, label)); return
     if d[:4] == b'MSHD': out.extend(mshd_shaders(d, label)); return
     if d[:8] == DBX: out.extend(dbx_shaders(d, label)); return
     if d[:4] == PGDAT and len(d) >= 0x1c and (mem := pgdat_members(d, label)) is not None:   # PlatinumGames
@@ -1618,7 +1644,7 @@ def ps_inputs(code):
     """Generic attributes a pixel shader reads: SPH words 6–13 are the input map, 8 bits for each of the 32 attributes (Ryujinx ShaderHeader.ImapTypes), non-zero = read; the translated MSL inputs are exactly user(locn<attribute>)"""
     return {i for i in range(32) if struct.unpack_from('<I', code, 0x30 + 4 * (6 + (i >> 2)))[0] >> ((i & 3) * 8) & 0xff}
 
-SINGLE_STAGE = ('#GLSLC@', '#UE', '#MTSPK@', '#MGFX@', '#NLG', '#PGSO', '#RAW@', '#OCT@', '#SHDR#')   # sources whose every shader is a program of one stage: GLSLC outputs, Unreal's shader records, MT Framework's shader package (BNSH variations, Unity programs, MSHD and SDF pair theirs);
+SINGLE_STAGE = ('#NNDX', '#GLSLC@', '#UE', '#MTSPK@', '#MGFX@', '#NLG', '#PGSO', '#RAW@', '#OCT@', '#SHDR#')   # sources whose every shader is a program of one stage: GLSLC outputs, Unreal's shader records, MT Framework's shader package (BNSH variations, Unity programs, MSHD and SDF pair theirs);
 # MonoGame's effects, whose passes may name no vertex shader and keep the one bound (Celeste: 10 of its 13 effects draw through SpriteBatch's vertex shader, which is in main); Next Level Games'
 # archives (Luigi's Mansion 3 makes 5,317 programs of one stage each at boot); PlatinumGames' shader objects (Bayonetta 3: one stage each, pg_shader); and control sections loose in main
 # (Advance Wars 1+2: Re-Boot Camp's Bink shaders, raw_shaders), which no file pairs
