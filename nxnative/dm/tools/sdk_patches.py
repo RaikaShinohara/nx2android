@@ -65,6 +65,13 @@ CUTS = {
     (0x1423fc, '08fca752', '087ca052', 'AddressRegionManager constructor: node area limit mov w8,#0x3fe00000 → mov w8,#0x3e00000'),
     (0x142468, '09fca752', '097ca052', 'AddressRegionManager constructor: length of the node area registered as an occupied region mov w9,#0x3fe00000 → mov w9,#0x3e00000'),
   ],
+  # INAZUMA ELEVEN: Victory Road 7.1.0 (v1114112) sdk (SDK 20.5.15, build 190030518b5d64e5d87b84bc54661af9): the same node area cut. nninitStartup calls StandardAllocator::Initialize(nullptr, 32 GB)
+  # (virtual address memory); the host lowers it to the alias region's room assuming the 62 MB node area, but without this cut the SDK keeps 1 GB of it and AllocateAddressRegion is refused (0x1803)
+  # with no region live, for any alias headroom. The constructor is at sdk+0x145cac (limit = alias start + 0x3fe00000, then registered as occupied at +0x145d28); the only matches of either encoding
+  '190030518b5d64e5d87b84bc54661af9': [
+    (0x145cbc, '08fca752', '087ca052', 'AddressRegionManager constructor: node area limit mov w8,#0x3fe00000 → mov w8,#0x3e00000'),
+    (0x145d28, '09fca752', '097ca052', 'AddressRegionManager constructor: length of the node area registered as an occupied region mov w9,#0x3fe00000 → mov w9,#0x3e00000'),
+  ],
   # Castlevania: Belmont's Curse 1.1.0 (v65536) sdk (SDK 19.3.16, Unity 2022.3.62f2, virtual address memory): the same node area cut; the constructor's two movs are at the same
   # offsets as in Pokémon Legends: Z-A's SDK 19.3.11 build (the only matches of either encoding in the module)
   '8af286d7bfb124125a15e96a39cb1ab7': [
