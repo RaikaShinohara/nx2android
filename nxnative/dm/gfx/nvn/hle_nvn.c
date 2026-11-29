@@ -1594,6 +1594,8 @@ NVN(nvnWindowAcquireTexture, NVNwindowAcquireTextureResult, NVNwindow *w, NVNsyn
     if (tk & ASYNC_FENCE) { uint64_t w0 = now_ns(); job_wait(tk & ~ASYNC_FENCE, ~0ull); pq_ns = now_ns() - w0; tk = __atomic_load_n(&o->ticket[*idx], __ATOMIC_ACQUIRE); }   // its present still queued
     if (tk) { uint64_t w0 = now_ns(); mtl_present_wait(tk); pq_ns += now_ns() - w0; }
     g_pq_wait_ns += pq_ns;
+    { static uint64_t n, sp, sq; static int on = -1; if (on < 0) { const char *e = getenv("DM_ACQ_LOG"); on = e && atoi(e); }   // DM_ACQ_LOG=1: every 300 acquires the mean pacing wait, present-queue wait and the period the pacing used
+      if (on) { sp += pace_ns; sq += pq_ns; if (++n % 300 == 0) { fprintf(stderr, "[dm] [acq] last 300 acquires: pacing wait %.2f ms, present-queue wait %.2f ms, present period %.2f ms (interval %d)\n", sp / 300 / 1e6, sq / 300 / 1e6, present_period(o) / 1e6, present_itv(o)); sp = sq = 0; } } }
     // The sync signals when the texture is available: once the work before its last present is done, as Horizon releases a swap-chain image (not all work so far).
     // Xenoblade Chronicles 3 waits on it on the CPU right after presenting frame N, before it submits N+1: fenced "now", that wait took frame N's whole GPU tail
     // (frame = replay + GPU tail, ~16 ms of 33), so the GPU never ran a frame while the next one was replayed. DM_NVN_ACQ_NOW=1: the old fence (all work so far)

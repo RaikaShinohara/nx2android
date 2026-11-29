@@ -123,6 +123,7 @@ static void stack_scan(const char *tag, uint64_t a) {
     }
     fputc('\n', stderr);
 }
+void dm_stack_scan(const char *tag, uint64_t a) { stack_scan(tag, a); }   // DM_SLEEP_BT: the code addresses on a thread's stack from its frame pointer up, for a frameless caller
 // Frame pointer backtrace: x29 chain [fp]=previous frame's fp, [fp+8]=return address; only 8-byte aligned, monotonically increasing frames are walked.
 // Each frame is read with vm_read_overwrite, which fails instead of faulting: code built without frame pointers keeps data in x29 (STEINS;GATE RE:BOOT's main+0x38921c: x29 = 0x430),
 // and a probe's backtrace there used to crash the host

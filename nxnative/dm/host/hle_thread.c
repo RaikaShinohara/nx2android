@@ -763,7 +763,7 @@ static void wait_bt(const char *what, int64_t ns, uint64_t fp) {
     static char last[32]; static double lo, hi; static _Atomic int nbt; const char *e = getenv("DM_SLEEP_BT");
     if (!e || !*e) return;
     if (strncmp(e, last, sizeof last - 1)) { snprintf(last, sizeof last, "%s", e); char *d; lo = strtod(e, &d); hi = *d == '-' ? strtod(d + 1, NULL) : 1e9; atomic_store(&nbt, 0); }
-    if (lo > 0 && ns >= (int64_t)(lo * 1e6) && ns <= (int64_t)(hi * 1e6) && atomic_fetch_add(&nbt, 1) < 64) { void dm_backtrace(uint64_t fp); LOG("%s %.2f ms", what, ns / 1e6); dm_backtrace(fp); }
+    if (lo > 0 && ns >= (int64_t)(lo * 1e6) && ns <= (int64_t)(hi * 1e6) && atomic_fetch_add(&nbt, 1) < 64) { void dm_backtrace(uint64_t fp); thr_t *me = pthread_getspecific(g_keythr); char nb[32] = "?"; const char *nm = me ? thr_name(me, nb, sizeof nb) : "host"; LOG("%s %.2f ms [%s]", what, ns / 1e6, nm); dm_backtrace(fp); { void dm_stack_scan(const char *tag, uint64_t a); dm_stack_scan("scan fp", fp); } }
 }
 static int svc_thread_impl(int num, uint64_t *regs) {
     { thr_t *me = pthread_getspecific(g_keythr); if (me) { me->last_svc = num; me->last_lr = regs[30]; me->nsvc++; } }
