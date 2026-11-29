@@ -257,6 +257,18 @@ class Port:
         self.result = {}
         self.unpacked = {}   # NSZ / XCZ → its NSP in <build folder>/tmp/dumps/, while the port needs it
 
+    def auto_driver(self):
+        """--vulkan-driver auto: 'system' (the device's own driver) on an Adreno 8xx, whose driver the game was tested with (Galaxy S25+); None otherwise, so the profile decides
+        (Turnip for an Adreno 6xx and 7xx, tested on an 660). The device is --device, the configured one or the only one connected; none readable: None"""
+        try:
+            adb = Adb(toolchain.find_adb(self.cfg), self.o.device or self.cfg.get('device') or None)
+            adb.pick(); gpu = adb.gpu()
+        except (AdbError, OSError): return None
+        m = re.search(r'Adreno \(TM\) (\d{3})', gpu)
+        if m and m.group(1).startswith('8'):
+            say(f'device GPU {gpu.split(",")[1].strip() if "," in gpu else gpu}: its own Vulkan driver (--vulkan-driver auto)'); return 'system'
+        return None
+
     # ---- the whole port ----
     def run(self):
         try: return self._run()
@@ -278,6 +290,7 @@ class Port:
             o.dump, o.folder = o.folder, o.folder.parent
         elif not o.folder.is_dir(): raise BuildError(f'not a folder: {o.folder}')
         version_code('v0', o.vercode_offset); alias_headroom_gb(o.alias_headroom)   # an offset or headroom out of range fails now, not after the shaders
+        if str(o.vulkan_driver) == 'auto': o.vulkan_driver = self.auto_driver()   # --vulkan-driver auto: by the device's GPU
         self.driver_system = str(o.vulkan_driver) == 'system'   # --vulkan-driver system: the device's driver even when the profile asks for Turnip
         if self.driver_system: o.vulkan_driver = None
         if o.vulkan_driver:

@@ -564,6 +564,9 @@ class Window(QMainWindow):
 
 
 def main(argv):
+    if locked_game():   # a single-game edition opens the simple window (the full one is under its Advanced button)
+        from gui.simple import main as simple
+        return simple(argv)
     app = QApplication(argv); app.setApplicationName('nx2android'); app.setStyle('Fusion')
     app.setWindowIcon(QIcon(str(Path(__file__).parent / 'icon.png')))   # docs/images/icon.svg, rendered by devtools/make_app_icon.py
     w = Window(); w.show()

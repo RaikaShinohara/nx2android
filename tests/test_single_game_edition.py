@@ -1,5 +1,5 @@
 """A single-game edition of the app (ONLY_GAME beside the executable, packaging/build_bundle.py --only) ports its one game and refuses every other title."""
-import sys, tempfile, unittest
+import sys, tempfile, types, unittest
 from pathlib import Path
 from unittest.mock import patch
 
@@ -28,6 +28,24 @@ class SingleGameEdition(unittest.TestCase):
             self.assertIn(IEV, why); self.assertIn('0100000000010000', why)
         with patch.object(paths, 'locked_game', return_value=None):
             self.assertEqual(pipeline.locked_refusal(0x0100000000010000), '')
+
+
+class AutoDriver(unittest.TestCase):
+    """--vulkan-driver auto: the device's own driver on an Adreno 8xx, the profile's choice (Turnip) on any other GPU"""
+    def auto(self, gpu):
+        class FakeAdb:
+            def __init__(self, *a, **k): pass
+            def pick(self): pass
+            def gpu(self): return gpu
+        me = types.SimpleNamespace(cfg={}, o=types.SimpleNamespace(device=''))
+        with patch.object(pipeline, 'Adb', FakeAdb), patch.object(pipeline.toolchain, 'find_adb', return_value='adb'): return pipeline.Port.auto_driver(me)
+
+    def test_by_gpu(self):
+        self.assertEqual(self.auto('Qualcomm, Adreno (TM) 830, OpenGL ES 3.2'), 'system')
+        self.assertIsNone(self.auto('Qualcomm, Adreno (TM) 660, OpenGL ES 3.2'))
+        self.assertIsNone(self.auto('Qualcomm, Adreno (TM) 750, OpenGL ES 3.2'))
+        self.assertIsNone(self.auto('ARM, Mali-G78'))
+        self.assertIsNone(self.auto(''))
 
 
 if __name__ == '__main__':
