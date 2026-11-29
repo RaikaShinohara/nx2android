@@ -1,0 +1,34 @@
+# INAZUMA ELEVEN: Victory Road on Android (Level-5: NVN, CRIWARE movies and CPK archives, SDK 20.5.15). Base game 0100B36008F90000 + update 7.1.0 (v1114112).
+# Brought up on a Galaxy S21 FE (Snapdragon 888, Adreno 660, Turnip) and a Galaxy S25+ (Snapdragon 8 Elite, Adreno 830, the system driver), driven with DM_CTL: the intro movies,
+# the title, Story Mode's opening and its first world scene, Competition Mode's Free Match played to the end, Chronicle Mode's menu and cinematics, 20+ minute sessions.
+# Not yet checked: super techniques at full tension, a Chronicle Mode match, long sessions on the S25+ (thermals), a controller.
+#
+# What it needed from the core and from this profile:
+# - a Switch address-region layout for SDK 20.5.15 (tools/sdk_patches.py cuts the node area of build 19003051) and a 30 GB larger alias region (game.tsv);
+# - nn::nsd (nsd:u, nsd:a) and nn::fs::ReadFile with a ReadOption (the SDK took the host's file descriptor for a pointer);
+# - the CRI Mana player drops every end-of-stream output unread and feeds one packet a frame for its second (mask) stream: DM_MOVIE_EOS_SEPARATE and the AVC decoder's wait;
+# - the shaders are in the CPK archives (data/nx/shader/<version>/*.vsb, .fsb, .gsb, .esb, .csb: Level-5's NNDXDHSC container, shader_split.py), 1,539 of them, translated at port time;
+# - Turnip bounds-checks storage buffers by the bound size, which the Switch does not (DM_VK_SSBO_MIN), and the Adreno 660's driver reads the wrong constant-buffer component (DM_VK_UBO_COMPONENT=2);
+# - the game's own frame limiter and present interval hold it at 30 fps: patches.py cuts them for build e97ce4b1... (the equivalent of the community's Dynamic 60 FPS mod), and
+#   DM_FPS_FREE lets the frame rate follow the work up to the pause menu's Frame limit (30 / 60 / 90 / 120).
+# Adreno 7xx and 8xx phones whose system driver works can port with --vulkan-driver system (the S25+ does); Adreno 6xx needs Turnip for BC textures (vulkan_driver below).
+status	boots
+tested	v1114112 (7.1.0) Samsung Galaxy S21 FE (Snapdragon 888, Adreno 660, Android 16, Turnip) and Galaxy S25+ (Snapdragon 8 Elite, Adreno 830, Android 16, system driver)
+package	org.nx2a.t0100b36008f90000
+orientation	landscape
+requires	bcn
+vulkan_driver	turnip
+# Qualcomm's Adreno 660 driver (Snapdragon 888) returns the wrong component for a constant-buffer load with a run-time row and component: the text vertex shader 0ec48e682a4d7363 picks each glyph's atlas channel that way, so all text read the alpha layer (kanji). DM_VK_UBO_COMPONENT=2 loads the whole vector and takes the component (also in vertex shaders)
+env	DM_VK_UBO_COMPONENT=2
+# CRI Mana (Level-5) drops every end-of-stream output unread, taking it for the marker: with the EOS flag on the last H.264 picture it got 182 of the 183 pictures it fed in and never reported the movie finished. The flag goes on an empty output after the last picture
+env	DM_MOVIE_EOS_SEPARATE=1
+# Turnip bounds-checks storage buffer descriptors by the size the game bound; the exposure compute shader reads 64 entries of a buffer bound with size 4 and averaged only the first, so every 3D scene came out about 16 times too bright
+env	DM_VK_SSBO_MIN=65536
+# Turnip only: VK_ERROR_DEVICE_LOST ~20-40 s after the first 3D scene loads (Story Mode school yard) in its default GMEM mode, 3 of 3 runs; with TU_DEBUG=sysmem 4+ minutes without a loss. Adreno 660, Turnip 26.0.0 R8. The system driver ignores it
+env	TU_DEBUG=sysmem
+# Android's low-memory killer ended long sessions (about 30 minutes, then a big scene): images the game no longer draws are dropped over this ceiling (MB)
+env	DM_VK_IMG_BUDGET_MB=500
+# Adreno 830 (Snapdragon 8 Elite): colour framebuffer compression (UBWC) with format lists drew a checker pattern over the sky and the 3D scene on the panel. Bit 2 (depth) stays on, bit 1 (colour) is off
+env	DM_VK_UBWC=2
+# A frame rate that follows the work, up to the limit the player picks in the pause menu (Game tab, Frame limit: 30 / 60 / 90 / 120): the adaptive 60 / 40 / 30 steps are off and the panel runs at its highest rate
+env	DM_FPS_FREE=1

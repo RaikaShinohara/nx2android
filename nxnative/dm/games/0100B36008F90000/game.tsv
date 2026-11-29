@@ -1,0 +1,37 @@
+# INAZUMA ELEVEN: Victory Road (Level-5), SDK 20.5.15, NVN + CRIWARE. Base game 0100B36008F90000 + update 7.1.0 (v1114112).
+# Started from the porter's survey (modules, build IDs, RomFS marker, NPDM memory) and checked against the device; the memory block is the one tested on Android.
+
+# ---- Identity ----
+title_id	0100B36008F90000
+program_id	0100B36008F90000
+
+# ---- App ----
+name	INAZUMA ELEVEN: Victory Road
+ipa	InazumaElevenVictoryRoad.ipa
+app_category	public.app-category.games
+
+# ---- Versions ----
+build	v1114112	7.1.0	main=e97ce4b17ded638d4a02f8414658200e	subsdk0=3904a8dee6801472d56bd4921378df27	sdk=190030518b5d64e5d87b84bc54661af9
+package	v1114112
+shader_versions	v1114112
+
+# ---- Files ----
+# every module main imports from
+modules	main subsdk0 sdk
+romfs_marker	data/packs/4c5e1ac99f3aac0ad0701ec49cda3ae3.cpk
+zip_store	.bin:.cpk:.nro:.usm:.metallib
+
+# ---- Memory ----
+# the NPDM declares 16 MB of system resource (virtual address memory) and main never sets a heap: the game maps its memory itself as address regions of the alias region.
+# The survey's layout was a 5 GB block with a 4.375 GB alias region (0x140000000 / 0x118000000); this one is that plus 30 GB (the porter's --alias-headroom 30), as tested
+# on a Galaxy S21 FE and a Galaxy S25+. The alias region is reserved without memory behind it (MAP_NORESERVE).
+mem_reserve	0x8c0000000
+mem_alias	0x898000000
+mem_stack	0x10000000
+app_pool	0xCD500000
+# the NPDM declares 16 MB of system resource
+sys_resource	0x1000000
+
+# ---- Shader split ----
+shader_groups	/data/=data /.nrr/=nrr /nro/=nro
+shader_note	INAZUMA ELEVEN: Victory Road shaders
