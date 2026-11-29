@@ -18,7 +18,7 @@
 #define QMAX 16
 #define COLOR_YUV420_PLANAR 19   // I420; all other formats retain the existing bounded NV12 fallback
 struct mavc {
-    uint8_t sps[512], pps[512]; int nsps, npps, dirty;
+    uint8_t sps[512], pps[512]; int nsps, npps, dirty; int slow_take;
     AMediaCodec *mc; int eos_sent;
     int fw, fh, fstride, fslice, fcolor, cl, ct, cr, cb;   // output format: size, stride, slice height, colour format, crop rectangle (inclusive)
     int fstandard, ffull;                                  // Android color-standard and full-range flag for the current output format
@@ -207,6 +207,11 @@ static int open_codec(mavc *a) {
     AMediaFormat_setString(f, AMEDIAFORMAT_KEY_MIME, "video/avc");
     AMediaFormat_setInt32(f, AMEDIAFORMAT_KEY_WIDTH, 1920); AMediaFormat_setInt32(f, AMEDIAFORMAT_KEY_HEIGHT, 1080);   // the decoder takes the real size from the SPS (an output format change)
     AMediaFormat_setInt32(f, AMEDIAFORMAT_KEY_MAX_INPUT_SIZE, 4 << 20);
+    // A decoder that holds pictures back for reordering (the stream's SPS says nothing about it, so the codec assumes the largest DPB) hands out a picture only after several more
+    // inputs: a game that feeds one packet a frame and waits for its picture (CRI Mana's second, overlay stream of INAZUMA ELEVEN: Victory Road's intro) gets 12 pictures for 36
+    // packets and then nothing, so the overlay stays on its frame. Low latency (Android 11: "low-latency"; Qualcomm: its own extension) outputs each picture at once
+    AMediaFormat_setInt32(f, "low-latency", 1); AMediaFormat_setInt32(f, "vendor.qti-ext-dec-low-latency.enable", 1);
+    { char hx[3 * 48 + 1]; int n = a->nsps < 48 ? a->nsps : 48; for (int i = 0; i < n; i++) snprintf(hx + 3 * i, 4, "%02x ", a->sps[i]); hx[3 * n] = 0; LOG("[movie] AVC: SPS %d bytes: %s", a->nsps, hx); }
     set_csd(f, AMEDIAFORMAT_KEY_CSD_0, a->sps, a->nsps); set_csd(f, AMEDIAFORMAT_KEY_CSD_1, a->pps, a->npps);
     media_status_t st = AMediaCodec_configure(a->mc, f, NULL, NULL, 0);
     if (st == AMEDIA_OK) st = AMediaCodec_start(a->mc);
@@ -399,7 +404,11 @@ static void nv12_rgba(const uint8_t *y, const uint8_t *uv, int pw, int ph, uint8
 }
 int mavc_take(mavc *a, int flush, uint8_t *dst, int w, int h, int64_t *pts_us) {
     if (flush) finish(a);
-    else if (!a->nq && a->mc && a->nin > a->nout) drain(a, 4000);   // a picture is in the codec's pipeline: give it a few milliseconds
+    else if (!a->nq && a->mc && a->nin > a->nout) {   // a picture is in the codec's pipeline: give it time. A hardware decoder needs 5-20 ms for a large first picture or after a pause; a game that feeds
+        // one packet and waits for its picture (CRI Mana's overlay stream in INAZUMA ELEVEN: Victory Road's intro) is not fed again when the answer is "none", and its overlay froze. A wait that
+        // brought nothing shortens the next ones (a packet that makes no picture would otherwise cost 25 ms each time)
+        long before = a->nout; drain(a, a->slow_take ? 2000 : 25000); a->slow_take = a->nout == before && !a->nq;
+    }
     if (!a->nq) return 0;
     uint8_t *pic = a->q[0].nv12; int pw = a->q[0].w, ph = a->q[0].h; if (pts_us) *pts_us = a->q[0].pts;
     int standard = a->q[0].standard, full = a->q[0].full;
