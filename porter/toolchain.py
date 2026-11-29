@@ -91,7 +91,7 @@ def find_turnip(cfg=None):
         p = Path(cfg['turnip']).expanduser()
         return p if p.is_file() else None
     for t in (LOCAL_TOOLS, player_tools()):
-        hits = sorted(glob.glob(str(t / 'turnip' / '**' / 'libvulkan_freedreno.so'), recursive=True))
+        hits = sorted(h for n in ('libvulkan_freedreno.so', 'vulkan.ad07xx.so') for h in glob.glob(str(t / 'turnip' / '**' / n), recursive=True))   # (Mesa's build, or an Adreno Tools package's)
         if hits: return Path(hits[0])
     return None
 

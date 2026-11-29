@@ -22,7 +22,7 @@ jobs:
       - run: python -m pip install -r requirements.txt pyinstaller
       # after pip, which installs the prebuilt launcher: build_bundle.py refuses it (antivirus engines flag it)
       - run: python packaging/build_bootloader.py
-      - run: python packaging/build_bundle.py --only 0100B36008F90000 --name ievcr
+      - run: python packaging/build_bundle.py --only 0100B36008F90000 --name ievcr --with-tools
       - uses: actions/upload-artifact@v7
         with:
           name: ievcr-windows
@@ -38,7 +38,7 @@ jobs:
         with:
           python-version: '3.14'
       - run: python -m pip install -r requirements.txt pyinstaller
-      - run: python packaging/build_bundle.py --only 0100B36008F90000 --name ievcr
+      - run: python packaging/build_bundle.py --only 0100B36008F90000 --name ievcr --with-tools
       - uses: actions/upload-artifact@v7
         with:
           name: ievcr-linux-x64

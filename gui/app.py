@@ -557,7 +557,9 @@ class Window(QMainWindow):
         self.first = True
 
     def set_ready(self, ok):   # the first check: a missing requirement opens the Setup tab
-        if self.first and not ok: self.tabs.setCurrentWidget(self.setup)
+        if self.first and not ok:
+            self.tabs.setCurrentWidget(self.setup)
+            if locked_game(): QTimer.singleShot(400, self.setup.download)   # a single-game edition carries .NET and Turnip: the NDK and platform-tools are offered at once (the licenses are shown)
         self.first = False
 
 
