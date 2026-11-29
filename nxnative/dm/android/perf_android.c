@@ -110,6 +110,10 @@ static void gpu_turbo(void) {
         } else {
             g_turbo_on = want; LOG("[perf] DM_GPU_TURBO=%d: %s", want, want ? "the GPU at its highest clock (power control off)" : "the GPU's own clock control again");
         }
+    } else if (want && g_turbo_on) {
+        // The property does not stay: on a Galaxy S25+ (Adreno 830) the system put the GPU's clock control back some seconds into a run while this state still said "on", and
+        // INAZUMA ELEVEN: Victory Road sat at 40 fps for minutes with its GPU at 443 MHz; switching the turbo off and on again at once gave 60. Written again at every check (once a second at 60 fps)
+        static int rewrites; if (turbo_set(1) && !rewrites++) LOG("[RED] [perf] DM_GPU_TURBO: the power control could not be written again (%s)", strerror(errno));
     }
     pthread_mutex_unlock(&g_turbo_mu);
 }
@@ -395,6 +399,16 @@ static void adapt_frame(int64_t work, int64_t now) {
     static int up_pct = -1; if (up_pct < 0) { up_pct = dm_pacing_up_pct(); }   // dm_pacing.c
     if (g_step > fps_cap_step() && (up_pct == 90 ? p90 : work_pct(up_pct)) < STEPS[g_step - 1]) { if (++g_ok_frames > 120 && now - g_last_change >= g_up_hold) { g_step--; g_last_change = g_last_up = now; g_nwork = 0; g_nshown = 0; g_ok_frames = 0; LOG("[perf] adaptive frame rate: %.0f fps (frames p90 %.1f ms)", 1e9 / STEPS[g_step], p90 / 1e6); } }
     else g_ok_frames = 0;
+    // The measure above cannot be trusted at a longer period: the CPU and GPU clocks fall with the slack of the longer frame until the work fills it, so what fits at 60
+    // measures 27 ms at 40 or 30 (INAZUMA ELEVEN: Victory Road on a Galaxy S25+: the same yard 16.6 ms, 0 of 64 late, pinned at 60; 27 ms free at 40; the CPU at 1.0 GHz, the replay
+    // 15.4 ms against 9.7) and the rate stayed down until the player opened the map and the lighter frames let it step up. So a step up is also tried without that proof, once in
+    // a while (10 s plus the hold that doubles after each try that failed): the frames at the shorter period then show whether they fit, and a try that misses the display steps back down above
+    if (g_step > fps_cap_step() && now - g_last_change >= 10000000000ll + g_up_hold) {
+        g_step--; g_last_change = g_last_up = now; g_nwork = 0; g_nshown = 0; g_ok_frames = 0;
+        LOG("[perf] adaptive frame rate: %.0f fps (a try: p90 %.1f ms at the longer period is no proof, the clocks fall with its slack)", 1e9 / STEPS[g_step], p90 / 1e6);
+    }
+    // a step up that has held for a minute without stepping down again: the next failure starts the holds afresh
+    if (g_last_up && g_step <= fps_cap_step() + 0 && now - g_last_up > 60000000000ll) g_up_hold = 2000000000;
 }
 // hle_nvn.c, the first acquire after a present, right after its pacing wait. A frame's work is the time between two presents less that wait: what the
 // render thread waited for besides the pacing (the game's main thread, its own syncs) is the frame's work too, or the hint would never ask for
