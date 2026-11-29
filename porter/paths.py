@@ -3,6 +3,14 @@ import os, shutil, sys
 from pathlib import Path
 
 REPO = Path(sys.executable).parent if getattr(sys, 'frozen', False) else Path(__file__).resolve().parent.parent   # the bundle: nxnative/ beside nx2android.exe
+def locked_game():
+    """The title ID (16 upper-case hex digits) a single-game edition of the app ports: the first word of ONLY_GAME beside the executable (packaging/build_bundle.py --only).
+    None: every game that has a profile (the repository, and the ordinary bundle)"""
+    try: t = (REPO / 'ONLY_GAME').read_text(encoding='utf-8').split()[0].upper()
+    except (OSError, IndexError): return None
+    return t if len(t) == 16 else None
+
+
 LOCAL_TOOLS = REPO / 'tools'   # a developer's toolchains next to the repository (not committed); the player installs their own
 
 

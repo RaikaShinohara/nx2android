@@ -208,6 +208,14 @@ def lost_patches(builds, exefs, mods, table=None):
     return out
 
 
+def locked_refusal(app):
+    """'' for a game this build of the app ports; otherwise why not: a single-game edition (ONLY_GAME beside the executable, packaging/build_bundle.py --only) ports its one game"""
+    lock = paths.locked_game()
+    if not lock or f'{app:016X}' == lock: return ''
+    g = game.by_title(int(lock, 16))
+    return f'this edition of the app ports only {g.get("name", lock) if g else lock} ({lock}); this folder holds {app:016X}'
+
+
 def inspect(folder, keys=None):
     """What a game folder holds, without extracting anything: the GUI's game card and `porter inspect`. folder: the game's folder, or one dump file (a merged NSP / XCI carries the base
     game, update and DLC in one file). keys: prod.keys (default: the configured one), which reads the title ID of a dump with neither a ticket nor a [title ID] tag (an untagged cartridge
@@ -215,11 +223,15 @@ def inspect(folder, keys=None):
     p = Path(folder).expanduser().resolve()
     app, fam = nsp.scan_nsps(p if p.is_dir() else p.parent, dumps.EXTS, keys or config.load().get('keys'), only=None if p.is_dir() else p)
     g, ap = profiles.by_title(app)
+    lock = locked_refusal(app)
     files = [fam['base'], *(p for _, p in fam['updates']), *(p for _, _, p in fam['dlc'])]
     info = dict(title_id=f'{app:016X}', base=fam['base'].name, updates=[{'version': f'v{v}' if v is not None else None, 'file': p.name} for v, p in fam['updates']],
                 dlc=[{'title_id': f'{t:016X}', 'file': p.name} for t, _, p in fam['dlc']], profile=None, android=None, versions=[], pack=None, supported=False, reason='',
                 compressed=[p.name for p in files if dumps.compressed(p)])   # NSZ / XCZ: decompressed during the port into the build folder's tmp/, deleted once extracted
-    info['experimental'] = not (g and ap)   # a port can still be tried: porter port --experimental
+    info['experimental'] = not (g and ap) and not paths.locked_game()   # a port can still be tried: porter port --experimental (not in a single-game edition)
+    if lock:
+        info['reason'] = lock; info['profile'] = g.id if g else None
+        return info
     if not g:
         info['reason'] = f'no game profile for {app:016X}: this game is not supported yet (an experimental port surveys it and guesses a profile; it may not start)'
         return info
@@ -318,6 +330,7 @@ class Port:
         say(f'game folder: {o.folder}')
         self.app, self.fam = nsp.scan_nsps(o.folder, dumps.EXTS, o.keys, only=getattr(o, 'dump', None))
         tid = f'{self.app:016X}'
+        if locked_refusal(self.app): raise BuildError(locked_refusal(self.app))
         self.work = o.folder / f'{tid}_build'
         g, ap = profiles.by_title(self.app)
         self.provisional = False
