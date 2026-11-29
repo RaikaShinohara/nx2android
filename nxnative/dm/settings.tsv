@@ -4,8 +4,8 @@
 #        debug = for bring-up and diagnosis only (a profile may not set it; promote it to profile first). ",ios" = read only by the iOS host.
 # when: start = read once at start-up; live = re-read while the game runs (a ctl.txt `env` line changes it); ? = not documented yet.
 # tests/test_settings.py checks that every getenv("DM_...") in the core has a row here and that profiles and porter set only rows they may.
-DM_ADAPTIVE_FPS	bool	1	profile	start	perf_android.c	the adaptive frame-rate governor (perf_android.c); 0 = off, the game runs at its own rate
 DM_ACQ_LOG	bool		debug	start	hle_nvn.c	every 300 window acquires a `[acq]` line: the mean wait of the acquire's own pacing, the mean wait for the present queue, and the present period and interval the pacing used; tells which of the two holds a game below its target
+DM_ADAPTIVE_FPS	bool	1	profile	start	perf_android.c	the adaptive frame-rate governor (perf_android.c); 0 = off, the game runs at its own rate
 DM_ADAPT_UP_PCT	int	90	profile	?	perf_android.c	the governor steps up a rate when frames fit in this percent of the faster rate's budget (1..99)
 DM_ALIAS_WINDOWS	bool		debug	?	hle_svc.c	
 DM_AOC_DIR	str		porter	?	hle_fs.c hle_misc.c	the folder of the add-on content (DLC) the porter installed
@@ -30,9 +30,9 @@ DM_FIXED_TIME	str		debug	?	hle_time.c main.c
 DM_FONT_DIR	str		debug	?	hle_sdk16.c	
 DM_FORCE_STRICT	str		debug	?	loader.c	
 DM_FPS	int		debug,ios	?	nvn_mtl.m	
+DM_FPS_CAP	int		debug	live	dm_pacing.c	the frame limit of DM_FPS_FREE mode: 30, 60, 90 or 120 fps (over the pause menu's Frame limit, settings.txt fps_cap=); unset: the menu's choice (default 120)
 DM_FPS_CEILING	int		porter	?	gfx_vk_present.c	the 30 fps ceiling of the profile (fps_ceiling) when 30; 0 lifts it. Default: the profile
 DM_FPS_FREE	bool	0	profile	live	perf_android.c	1 = a frame rate that follows the work: the adaptive 60 / 40 / 30 steps are off, so the game runs at whatever its frames take (up to its own period, 60 with the 60 fps patches), and the panel is asked for its highest refresh rate so a frame that misses a tick is shown at the next one, 8.3 ms on a 120 Hz panel, instead of two or four ticks of 60 Hz later
-DM_FPS_CAP	int		debug	live	dm_pacing.c	the frame limit of DM_FPS_FREE mode: 30, 60, 90 or 120 fps (over the pause menu's Frame limit, settings.txt fps_cap=); unset: the menu's choice (default 120)
 DM_FPS_HOLD	str		profile	?	hle_nvn.c	"off" = no frame hold; any other value holds. Default: the profile (fps_hold)
 DM_FPS_LOCKS	str		porter	?	hle_fpslock.c	a fpslock.tsv the porter wrote (FPSLocker rows for this build) when the host has none
 DM_FPS_PIN	int	0	profile	live	perf_android.c	pin the governor at 60, 40 or 30 fps; 0 = no pin
@@ -280,6 +280,7 @@ DM_VK_LIN_COPY_BACK	bool	0	profile	start	gfx_vk_exec_copies.inc	1 = a texture co
 DM_VK_LIST_AT	str		debug	live	gfx_vk_exec.c	DM_VK_LIST_AT=<present>[#n]: the pass list of every submission over n (2) presents from there; now[#n] starts at the current present (once a run)
 DM_VK_LOG	str		debug,ios	?	hle_vk.m	
 DM_VK_LOG_FS	hex		debug	live	gfx_vk_exec.c	one line per draw with that fragment shader (present, pass, depth state, viewport), and its samplers as the draw sees them (`DM_VK_SAMP_LOG` explains why one changed)
+DM_VK_LOG_REG	str		debug	start	gfx_vk_tex.c	WxH (e.g. 1024x1024): one line per registration of a texture of that size (at most 64): its ID, the view's and the texture's swizzle, levels and layers
 DM_VK_LOG_SPARSE	bool		debug	?	gfx_vk_tex.c	which sparse textures are read, and how much of them was not mapped yet
 DM_VK_LOG_UPLOADS	bool		debug	start	gfx_vk_tex.c	which packaged textures are uploaded or re-uploaded
 DM_VK_LRZ_TOUCH	bool		debug	live	gfx_vk_exec.c	drop the LRZ touches: the one-texel depth read before passes that load a depth-stencil buffer (brings NEO's menu-wipe flicker back) the texel written back into the depth buffer a pass switches away from (brings XC3's cloud-layer drop-outs back), and the texel written back into a depth buffer a pass 
@@ -355,6 +356,7 @@ DM_VK_TEXBIND_DUMP	int		debug	start	gfx_vk_exec.c	writes the storage of that gro
 DM_VK_TEXDUMP	hex		debug	start	gfx_vk_exec.c	during the dump, the first sampled image at that pool offset (the trace prints both) is blitted to RGBA16F and dumped with the passes (level 0, up to 6 layers, pass number −100 − layer): a compressed texture such as a BC6H cube map, decoded by the GPU
 DM_VK_TEXDUMP_LEVEL	int		debug	?	gfx_vk_exec.c	=n: that mip level instead of level 0
 DM_VK_TRACE_FRAME	str		debug	live	gfx_vk_exec.c	trace every pass of the next submission whose targets match (a whole effect chain in one log); trace lines also describe each sampler (wrap, filters, LOD, border)
+DM_VK_TRACE_IDX	int	6	debug	start	gfx_vk_exec_xfb.inc	the vertices `DM_VK_TRACE_PASS` shows of an indexed draw: its first N indices instead of 6 (a batched text draw)
 DM_VK_TRACE_PASS	int		debug	live	gfx_vk_exec.c	`-2` lists one submission's passes; `n` logs every draw of pass n once (targets, depth target, textures, pipeline state); the `-2` list also shows each barrier's NVN bits and where each pass was ended from (an offset in `libdmhost.so`), each dispatch's storage buffers (`s<n> <address>+<size>`, for a
 DM_VK_TRACE_SIZE	str		debug	live	gfx_vk_exec.c	trace the (n+1)th pass whose first colour target has that size (and formats): pass numbers move by tens from frame to frame
 DM_VK_UBD_HEAP	hex		debug	live	gfx_vk_exec.c	a deferred uniform update keeps no copy in ordinary memory, and the shadows read its bytes back from the submission's scratch buffer, as before (`gfx_vk_core.c` `vk_sub_update`). Scratch is mapped GPU memory, not cached on Adreno: those reads were 17 to 33% of the replay thread on Breath of the Wild
