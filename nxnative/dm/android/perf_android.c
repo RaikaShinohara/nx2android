@@ -266,7 +266,7 @@ static _Atomic int g_android_game_mode, g_game_mode_performance;
 static _Atomic int g_fps_pin = -1;
 void dm_perf_game_mode(int mode) { atomic_store(&g_android_game_mode, mode); }   // main-thread onResume; policy changes stay on the presenting thread
 static int adaptive_enabled(void) {
-    return atomic_load(&g_adapt) && !atomic_load(&g_game_mode_performance);
+    return atomic_load(&g_adapt) && !atomic_load(&g_game_mode_performance) && !dm_pacing_free();   // DM_FPS_FREE: no steps, the frame rate is whatever the work allows (up to the game's own period)
 }
 static void game_mode_sync(void) {   // presenting thread only: publish cached policy to guest acquire without environment reads there
     static unsigned frames; static int explicit_override;
@@ -308,6 +308,9 @@ uint64_t dm_present_period_adapt(uint64_t period) { uint64_t r = period_adapt(pe
 static uint64_t period_adapt(uint64_t period) {
     g_game_period = period;
     if (!period) return period;
+    // DM_FPS_FREE: the limit is the player's choice (30 / 60 / 90 / 120, the pause menu's Frame limit or DM_FPS_CAP), not the game's interval: the frames are paced to it and a slower
+    // frame goes out at once, so the rate follows the work up to the limit
+    if (dm_pacing_free()) { int c = dm_pacing_cap_hz(); if (c > 0) { g_step = 0; g_game_period = (uint64_t)(1e9 / c); return g_game_period; } }
     if (!adaptive_enabled()) {
         g_step = fps_cap_step();   // the ceiling's present-thread wait is pacing, not work for ADPF load hints
         return g_step && (uint64_t)STEPS[g_step] > period ? (uint64_t)STEPS[g_step] : period;

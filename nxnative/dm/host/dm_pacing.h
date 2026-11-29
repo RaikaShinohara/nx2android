@@ -23,5 +23,7 @@ int dm_pacing_up_pct(void);
 int dm_pacing_window_game_rate(void);
 // GPU turbo: 0 off, 1 on, 2 auto, 3 when needed (DM_GPU_TURBO=1 / auto / need)
 int dm_pacing_turbo(void);
+int dm_pacing_free(void);
+int dm_pacing_cap_hz(void);   // DM_FPS_CAP (30 / 60 / 90 / 120, live) or the pause menu's Frame limit: the limit of DM_FPS_FREE mode, 0 = the game's own period   // DM_FPS_FREE=1: a frame rate that follows the work (no 60 / 40 / 30 steps), the panel asked for its highest rate
 // One log line with the whole policy (at start-up, after the game profile is known)
 void dm_pacing_log(void);

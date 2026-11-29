@@ -45,6 +45,10 @@ int dm_pacing_up_pct(void) { const char *e = getenv("DM_ADAPT_UP_PCT"); return e
 
 int dm_pacing_window_game_rate(void) { const char *e = getenv("DM_VK_WINDOW_GAME_RATE"); return e && atoi(e) != 0; }
 
+__attribute__((weak)) int dm_overlay_fps_cap_hz(void) { return 0; }   // android/front_android.c: the pause menu's Frame limit
+int dm_pacing_cap_hz(void) { const char *e = getenv("DM_FPS_CAP"); int v = e ? atoi(e) : 0; if (v == 30 || v == 60 || v == 90 || v == 120) return v; return dm_overlay_fps_cap_hz(); }
+int dm_pacing_free(void) { const char *e = getenv("DM_FPS_FREE"); return e && atoi(e) > 0; }
+
 int dm_pacing_turbo(void) { const char *e = getenv("DM_GPU_TURBO"); return e && !strcmp(e, "auto") ? 2 : e && !strcmp(e, "need") ? 3 : e && atoi(e) > 0; }
 
 void dm_pacing_log(void) {
