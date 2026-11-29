@@ -32,7 +32,7 @@ def main():
     files = tracked('nxnative')   # the committed engine and profiles only: no local builds, keys or game files
     if only:   # a single-game edition: no other game's profile (a profile folder is nxnative/dm/games/<title ID>/)
         if not (ROOT / f'nxnative/dm/games/{only}/android.tsv').is_file(): sys.exit(f'--only {only}: no Android profile in nxnative/dm/games')
-        files = [f for f in files if not re.match(r'nxnative/dm/games/[0-9A-F]{16}/', f) or f.startswith(f'nxnative/dm/games/{only}/')]
+        files = [f for f in files if (not re.match(r'nxnative/dm/games/[0-9A-F]{16}/', f) or f.startswith(f'nxnative/dm/games/{only}/')) and not f.startswith('nxnative/docs/images/')]   # (nor the pictures of the other games)
     for f in files:
         d = APP / f; d.parent.mkdir(parents=True, exist_ok=True); shutil.copy2(ROOT / f, d)
     docs = (('packaging/INSTALL.md', 'INSTALL.md'), ('nxnative/LICENSE', 'LICENSE')) if only else (('packaging/INSTALL.md', 'INSTALL.md'), ('README.md', 'README.md'), ('docs/ARCHITECTURE.md', 'docs/ARCHITECTURE.md'), ('docs/DEVELOPMENT_GUIDE.md', 'docs/DEVELOPMENT_GUIDE.md'), ('nxnative/LICENSE', 'LICENSE'))
