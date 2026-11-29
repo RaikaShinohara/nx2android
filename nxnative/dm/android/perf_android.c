@@ -260,18 +260,20 @@ static int64_t g_work_start;
 // one-vsync and two-vsync frames. DM_ADAPTIVE_FPS=0 keeps the game's own period.
 static const int64_t STEPS[] = {16666667, 25000000, 33333333};   // 60, 40, 30 fps
 static int g_step = 0; static _Atomic int g_adapt = 1; static int64_t g_work_hist[64]; static int g_nwork;
+static _Atomic int g_pfree, g_pcap;   // DM_FPS_FREE, and the frame limit in Hz (DM_FPS_CAP or the pause menu's): polled by game_mode_sync, the guest thread's dm_present_period_adapt reads these
 static int64_t g_last_change, g_last_up, g_up_hold = 2000000000; static int g_ok_frames; static uint64_t g_game_period;   // the period the game asks for, before the adaptive step
 static int g_nshown;
 static _Atomic int g_android_game_mode, g_game_mode_performance;
 static _Atomic int g_fps_pin = -1;
 void dm_perf_game_mode(int mode) { atomic_store(&g_android_game_mode, mode); }   // main-thread onResume; policy changes stay on the presenting thread
 static int adaptive_enabled(void) {
-    return atomic_load(&g_adapt) && !atomic_load(&g_game_mode_performance) && !dm_pacing_free();   // DM_FPS_FREE: no steps, the frame rate is whatever the work allows (up to the game's own period)
+    return atomic_load(&g_adapt) && !atomic_load(&g_game_mode_performance) && !atomic_load(&g_pfree);   // DM_FPS_FREE: no steps, the frame rate is whatever the work allows (up to the game's own period)
 }
 static void game_mode_sync(void) {   // presenting thread only: publish cached policy to guest acquire without environment reads there
     static unsigned frames; static int explicit_override;
     if (frames++ % 30 == 0) {
         atomic_store(&g_adapt, dm_pacing_adaptive(&explicit_override));   // dm_pacing.c
+        atomic_store(&g_pfree, dm_pacing_free()); atomic_store(&g_pcap, dm_pacing_cap_hz());
         int v = dm_pacing_pin();
         int pin = v == 60 ? 0 : v == 40 ? 1 : v == 30 ? 2 : -1;
         if (pin != g_fps_pin) { g_fps_pin = pin; LOG("[perf] adaptive frame rate %s", pin < 0 ? "free again" : "pinned"); }
@@ -310,7 +312,7 @@ static uint64_t period_adapt(uint64_t period) {
     if (!period) return period;
     // DM_FPS_FREE: the limit is the player's choice (30 / 60 / 90 / 120, the pause menu's Frame limit or DM_FPS_CAP), not the game's interval: the frames are paced to it and a slower
     // frame goes out at once, so the rate follows the work up to the limit
-    if (dm_pacing_free()) { int c = dm_pacing_cap_hz(); if (c > 0) { g_step = 0; g_game_period = (uint64_t)(1e9 / c); return g_game_period; } }
+    if (atomic_load(&g_pfree)) { int c = atomic_load(&g_pcap); if (c > 0) { g_step = 0; g_game_period = (uint64_t)(1e9 / c); return g_game_period; } }
     if (!adaptive_enabled()) {
         g_step = fps_cap_step();   // the ceiling's present-thread wait is pacing, not work for ADPF load hints
         return g_step && (uint64_t)STEPS[g_step] > period ? (uint64_t)STEPS[g_step] : period;

@@ -174,6 +174,7 @@ static int setenv(const char *k, const char *v, int o) { char s[256]; (void)o; s
 static int unsetenv(const char *k) { char s[256]; snprintf(s, sizeof s, "%s=", k); return _putenv(s); }
 #endif
 static int allow_env, env_reads;
+#define POLL_READS 4   /* DM_ADAPTIVE_FPS, DM_FPS_PIN, DM_FPS_FREE and DM_FPS_CAP: polled on the presenting thread every 30 frames */
 static char *policy_getenv(const char *key) {
     assert(allow_env && "environment read outside presenting-thread sync");
     env_reads++;
@@ -188,25 +189,25 @@ static void sync_frame(void) {
 static void refresh_overrides(void) {
     int before=env_reads;
     for (int i=0;i<30;i++) sync_frame();
-    assert(env_reads-before==2);
+    assert(env_reads-before==POLL_READS);
 }
 int main(void) {
     unsetenv("DM_ADAPTIVE_FPS"); unsetenv("DM_FPS_PIN");
     // Acquiring a frame may run on the guest thread, before the first present.
     g_step=2; assert(dm_present_period_adapt(16666667)==33333333);
     dm_perf_game_mode(2); sync_frame();
-    assert(env_reads==2 && dm_present_period_adapt(16666667)==16666667);
+    assert(env_reads==POLL_READS && dm_present_period_adapt(16666667)==16666667);
     assert(dm_present_period_adapt(33333333)==33333333 && dm_present_period_adapt(0)==0);
     assert(!adaptive_enabled());
     for (int i=0;i<29;i++) sync_frame();
-    assert(env_reads==2);
-    sync_frame(); assert(env_reads==4);
+    assert(env_reads==POLL_READS);
+    sync_frame(); assert(env_reads==2*POLL_READS);
     g_nwork=7; g_step=2;
     dm_perf_game_mode(1); sync_frame();
-    assert(env_reads==4 && g_nwork==0 && g_step==0 && adaptive_enabled());
+    assert(env_reads==2*POLL_READS && g_nwork==0 && g_step==0 && adaptive_enabled());
     g_step=1; assert(dm_present_period_adapt(16666667)==25000000);
     // Mode changes use the cached overrides immediately, between environment polls.
-    dm_perf_game_mode(2); sync_frame(); assert(!adaptive_enabled() && env_reads==4);
+    dm_perf_game_mode(2); sync_frame(); assert(!adaptive_enabled() && env_reads==2*POLL_READS);
     for (int i=0;i<100;i++) { sync_frame(); adapt_frame(50000000, 9000000000LL+i); }
     assert(g_step==0 && g_nwork==0);
     setenv("DM_ADAPTIVE_FPS","1",1); refresh_overrides();
@@ -226,6 +227,13 @@ int main(void) {
     setenv("DM_FPS_PIN","garbage",1); refresh_overrides();
     assert(!adaptive_enabled());
     dm_perf_game_mode(99); sync_frame(); assert(adaptive_enabled());
+    // DM_FPS_FREE: no 60 / 40 / 30 steps, the period is the limit (DM_FPS_CAP, the pause menu's Frame limit), faster than the game asks
+    unsetenv("DM_FPS_PIN"); setenv("DM_FPS_FREE","1",1); setenv("DM_FPS_CAP","30",1); refresh_overrides();
+    assert(!adaptive_enabled() && dm_present_period_adapt(16666667)==33333333);
+    setenv("DM_FPS_CAP","120",1); refresh_overrides();
+    assert(!adaptive_enabled() && dm_present_period_adapt(33333333)==8333333);
+    unsetenv("DM_FPS_FREE"); unsetenv("DM_FPS_CAP"); refresh_overrides();
+    assert(adaptive_enabled() && dm_present_period_adapt(16666667)==16666667);
 
     return 0;
 }
